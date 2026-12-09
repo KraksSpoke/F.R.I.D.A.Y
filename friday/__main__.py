@@ -3,6 +3,7 @@ import sys
 from . import config
 from .agent import Agent
 from .backends import BackendError, make_backend
+from .tts import Speaker
 
 
 def main():
@@ -16,6 +17,7 @@ def main():
         except BackendError as e:
             print(f"[fejl] {e}")
     agent = Agent(backend)
+    speaker = Speaker() if config.TTS_ENABLED else None
     print(f"F.R.I.D.A.Y klar ({config.BACKEND}). Skriv 'exit' for at afslutte.")
     while True:
         try:
@@ -27,9 +29,16 @@ def main():
         if not text:
             continue
         try:
-            print(agent.ask(text))
+            for sentence in agent.ask_stream(text):
+                print(sentence, flush=True)
+                if speaker:
+                    speaker.say(sentence)
         except BackendError as e:
             print(f"[fejl] {e}")
+        if speaker:
+            speaker.wait()
+    if speaker:
+        speaker.close()
 
 
 main()

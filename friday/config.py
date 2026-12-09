@@ -8,6 +8,11 @@ OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "gemma3:4b")  # small, decent Dani
 
 OLLAMA_KEEP_ALIVE = "30m"  # default 5m unloads the model, costing ~30 s on the next question
 
+# Voice: Fish Audio (online, needs FISH_API_KEY); FRIDAY_TTS=off mutes everything.
+TTS_ENABLED = os.environ.get("FRIDAY_TTS", "on") != "off"
+FISH_VOICE_ID = os.environ.get("FISH_VOICE_ID", "5bbd039a382c483fa5f6a1fed89d0b2c")
+FISH_MODEL = "s1"
+
 CLAUDE_MODEL = "claude-sonnet-5-5"
 MAX_TOKENS = 200  # spoken answers are short; also caps slow CPU generation
 

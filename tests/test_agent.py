@@ -1,4 +1,3 @@
-import io
 import json
 import urllib.error
 from types import SimpleNamespace
@@ -6,7 +5,7 @@ from unittest import mock
 
 import pytest
 
-from friday.agent import Agent
+from friday.agent import Agent, sentences
 from friday.backends import BackendError, ClaudeBackend, OllamaBackend
 
 
@@ -15,19 +14,24 @@ class FakeBackend:
         self.fail = fail
         self.seen = []
 
-    def complete(self, history):
+    def stream(self, history):
         self.seen.append([m["content"] for m in history])
+        yield "hej"
         if self.fail:
             raise RuntimeError("boom")
-        return "hej"
+        yield ". Hvordan går det?"
+
+
+def test_sentences_split_across_chunks():
+    assert list(sentences(["Hej", " der. Hvor", "dan går det? Fint"])) == ["Hej der.", "Hvordan går det?", "Fint"]
 
 
 def test_reply_and_history():
     b = FakeBackend()
     a = Agent(b)
-    assert a.ask("hi") == "hej"
+    assert a.ask("hi") == "hej. Hvordan går det?"
     a.ask("igen")
-    assert b.seen[1] == ["hi", "hej", "igen"]
+    assert b.seen[1] == ["hi", "hej. Hvordan går det?", "igen"]
 
 
 def test_error_does_not_poison_history():
@@ -37,23 +41,28 @@ def test_error_does_not_poison_history():
     assert a.history == []
 
 
-def test_ollama_parses_reply_and_sends_system_prompt():
-    resp = io.BytesIO(json.dumps({"message": {"content": "hej fra ollama"}}).encode())
-    with mock.patch("urllib.request.urlopen", return_value=mock.MagicMock(__enter__=lambda s: resp)) as u:
-        assert OllamaBackend().complete([{"role": "user", "content": "hi"}]) == "hej fra ollama"
+def _ndjson(*chunks):
+    return [json.dumps({"message": {"content": c}}).encode() + b"\n" for c in chunks]
+
+
+def test_ollama_streams_chunks_and_sends_options():
+    resp = mock.MagicMock()
+    resp.__enter__.return_value = _ndjson("Hej ", "verden")
+    with mock.patch("urllib.request.urlopen", return_value=resp) as u:
+        assert list(OllamaBackend().stream([{"role": "user", "content": "hi"}])) == ["Hej ", "verden"]
     sent = json.loads(u.call_args[0][0].data)
-    assert sent["messages"][0]["role"] == "system" and sent["stream"] is False
+    assert sent["messages"][0]["role"] == "system" and sent["stream"] is True
     assert sent["keep_alive"] == "30m" and sent["options"]["num_predict"] > 0
 
 
 def test_ollama_down_gives_readable_error():
     with mock.patch("urllib.request.urlopen", side_effect=urllib.error.URLError("refused")):
         with pytest.raises(BackendError, match="Ollama"):
-            OllamaBackend().complete([])
+            list(OllamaBackend().stream([]))
 
 
-def test_claude_joins_text_blocks():
-    client = SimpleNamespace(messages=SimpleNamespace(
-        create=lambda **kw: SimpleNamespace(content=[SimpleNamespace(type="text", text="hej")])
-    ))
-    assert ClaudeBackend(client).complete([{"role": "user", "content": "hi"}]) == "hej"
+def test_claude_streams_text():
+    stream = mock.MagicMock()
+    stream.__enter__.return_value = SimpleNamespace(text_stream=iter(["hej", " du"]))
+    client = SimpleNamespace(messages=SimpleNamespace(stream=lambda **kw: stream))
+    assert list(ClaudeBackend(client).stream([{"role": "user", "content": "hi"}])) == ["hej", " du"]

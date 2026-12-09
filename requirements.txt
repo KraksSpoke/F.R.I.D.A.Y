@@ -1,2 +1,3 @@
 anthropic
+pyttsx3
 pytest

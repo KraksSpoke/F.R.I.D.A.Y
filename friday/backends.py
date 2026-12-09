@@ -14,25 +14,31 @@ class BackendError(Exception):
 class OllamaBackend:
     def warm_up(self):
         """Load the model into memory now so the first real question is fast."""
-        self._post({"model": config.OLLAMA_MODEL, "keep_alive": config.OLLAMA_KEEP_ALIVE})
+        with self._open({"model": config.OLLAMA_MODEL, "keep_alive": config.OLLAMA_KEEP_ALIVE}):
+            pass
 
-    def complete(self, history):
-        return self._post({
+    def stream(self, history):
+        """Yield the reply as text chunks."""
+        payload = {
             "model": config.OLLAMA_MODEL,
-            "stream": False,
+            "stream": True,
             "keep_alive": config.OLLAMA_KEEP_ALIVE,
             "options": {"num_predict": config.MAX_TOKENS},
             "messages": [{"role": "system", "content": config.SYSTEM_PROMPT}, *history],
-        }).get("message", {}).get("content", "")
+        }
+        with self._open(payload) as r:
+            for line in r:
+                if line.strip():
+                    yield json.loads(line).get("message", {}).get("content", "")
 
-    def _post(self, payload):
-        body = json.dumps(payload).encode()
+    def _open(self, payload):
         req = urllib.request.Request(
-            config.OLLAMA_URL + "/api/chat", body, {"Content-Type": "application/json"}
+            config.OLLAMA_URL + "/api/chat",
+            json.dumps(payload).encode(),
+            {"Content-Type": "application/json"},
         )
         try:
-            with urllib.request.urlopen(req, timeout=120) as r:
-                return json.load(r)
+            return urllib.request.urlopen(req, timeout=120)
         except urllib.error.HTTPError as e:
             raise BackendError(
                 f"Ollama svarede {e.code}. Er modellen hentet? Kør: ollama pull {config.OLLAMA_MODEL}"
@@ -48,17 +54,17 @@ class ClaudeBackend:
         # Client() reads ANTHROPIC_API_KEY from the environment and raises if missing.
         self.client = client or anthropic.Anthropic()
 
-    def complete(self, history):
+    def stream(self, history):
         try:
-            msg = self.client.messages.create(
+            with self.client.messages.stream(
                 model=config.CLAUDE_MODEL,
                 max_tokens=config.MAX_TOKENS,
                 system=config.SYSTEM_PROMPT,
                 messages=history,
-            )
+            ) as s:
+                yield from s.text_stream
         except anthropic.APIError as e:
             raise BackendError(str(e)) from e
-        return "".join(b.text for b in msg.content if b.type == "text")
 
 
 def make_backend():

@@ -12,18 +12,27 @@ class BackendError(Exception):
 
 
 class OllamaBackend:
+    def warm_up(self):
+        """Load the model into memory now so the first real question is fast."""
+        self._post({"model": config.OLLAMA_MODEL, "keep_alive": config.OLLAMA_KEEP_ALIVE})
+
     def complete(self, history):
-        body = json.dumps({
+        return self._post({
             "model": config.OLLAMA_MODEL,
             "stream": False,
+            "keep_alive": config.OLLAMA_KEEP_ALIVE,
+            "options": {"num_predict": config.MAX_TOKENS},
             "messages": [{"role": "system", "content": config.SYSTEM_PROMPT}, *history],
-        }).encode()
+        }).get("message", {}).get("content", "")
+
+    def _post(self, payload):
+        body = json.dumps(payload).encode()
         req = urllib.request.Request(
             config.OLLAMA_URL + "/api/chat", body, {"Content-Type": "application/json"}
         )
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
-                return json.load(r)["message"]["content"]
+                return json.load(r)
         except urllib.error.HTTPError as e:
             raise BackendError(
                 f"Ollama svarede {e.code}. Er modellen hentet? Kør: ollama pull {config.OLLAMA_MODEL}"

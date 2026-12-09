@@ -43,6 +43,7 @@ def test_ollama_parses_reply_and_sends_system_prompt():
         assert OllamaBackend().complete([{"role": "user", "content": "hi"}]) == "hej fra ollama"
     sent = json.loads(u.call_args[0][0].data)
     assert sent["messages"][0]["role"] == "system" and sent["stream"] is False
+    assert sent["keep_alive"] == "30m" and sent["options"]["num_predict"] > 0
 
 
 def test_ollama_down_gives_readable_error():

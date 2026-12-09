@@ -1,16 +1,17 @@
-import os
 import sys
 
-import anthropic
-
+from . import config
 from .agent import Agent
+from .backends import BackendError, make_backend
 
 
 def main():
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        sys.exit("ANTHROPIC_API_KEY mangler. Saet den som miljoevariabel og genstart terminalen.")
-    agent = Agent()
-    print("F.R.I.D.A.Y klar. Skriv 'exit' for at afslutte.")
+    try:
+        backend = make_backend()
+    except Exception as e:  # e.g. Anthropic client raises when the key is missing
+        sys.exit(f"Kunne ikke starte ({config.BACKEND}): {e}")
+    agent = Agent(backend)
+    print(f"F.R.I.D.A.Y klar ({config.BACKEND}). Skriv 'exit' for at afslutte.")
     while True:
         try:
             text = input("> ").strip()
@@ -22,7 +23,7 @@ def main():
             continue
         try:
             print(agent.ask(text))
-        except anthropic.APIError as e:
+        except BackendError as e:
             print(f"[fejl] {e}")
 
 
